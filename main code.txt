@@ -1,0 +1,97 @@
+; ======================================================
+; 8086 ELEVATOR - MINIMUM SIMULATION DELAY
+; ======================================================
+
+PORTA EQU 00H    ; 7-Segment
+PORTB EQU 02H    ; Toggles (PB0=4, PB1=3, PB2=2, PB3=1, PB4=0)
+PORTC EQU 04H    ; Motor (PC0=Up, PC1=Down)
+CNTL  EQU 06H    ; Control Register
+
+.MODEL TINY
+.CODE
+ORG 0100H
+
+START:
+    MOV AL, 82H      ; Initialize 8255 (Port B as Input)
+    OUT CNTL, AL
+
+    ; Default State: Show '0' (Ground)
+    MOV AL, 3FH      
+    OUT PORTA, AL
+    MOV BL, 0        ; Current Floor Memory
+
+MONITOR:
+    IN AL, PORTB
+    AND AL, 1FH      
+    JZ MONITOR       
+
+    MOV CL, 0        
+    MOV AH, 10H      ; Start with Bit 4 (PB4 = Ground)
+    
+FIND_BIT:
+    TEST AL, AH      
+    JNZ GOT_FLOOR    
+    INC CL           
+    SHR AH, 1        
+    CMP CL, 5
+    JL FIND_BIT
+    JMP MONITOR
+
+GOT_FLOOR:
+    CMP CL, BL
+    JE MONITOR       
+
+    ; --- INSTANT DISPLAY UPDATE ---
+    MOV BX, OFFSET SEVEN_SEG
+    MOV AL, CL
+    XLAT             
+    OUT PORTA, AL
+    
+    ; --- DECIDE DIRECTION ---
+    MOV CH, CL       
+    MOV AL, CL       
+    SUB AL, BL       ; AL = Distance
+    JS MOVE_DOWN     
+
+MOVE_UP:
+    MOV CL, AL       ; CL = distance floors
+    MOV AL, 01H      ; Motor UP
+    OUT PORTC, AL
+    CALL MULTI_TIMER 
+    JMP ARRIVED
+
+MOVE_DOWN:
+    NEG AL           ; Make distance positive
+    MOV CL, AL       ; CL = distance floors
+    MOV AL, 02H      ; Motor DOWN
+    OUT PORTC, AL
+    CALL MULTI_TIMER
+
+ARRIVED:
+    MOV AL, 00H      ; STOP Motor
+    OUT PORTC, AL
+    MOV BL, CH       ; Update Current Floor
+    JMP MONITOR
+
+; --- DATA TABLE ---
+SEVEN_SEG DB 3FH, 06H, 5BH, 4FH, 66H 
+
+; --- ULTRA-FAST MOTOR TIMER ---
+MULTI_TIMER PROC
+    CMP CL, 0        
+    JE T_DONE
+T_LOOP:
+    PUSH CX
+    ; Reduced to near-zero delay for instant simulation response
+    MOV DX, 0001H    
+D1: MOV CX, 00FFH    ; Heavily reduced inner loop
+D2: LOOP D2
+    DEC DX
+    JNZ D1
+    POP CX
+    LOOP T_LOOP
+T_DONE:
+    RET
+MULTI_TIMER ENDP
+
+END START
